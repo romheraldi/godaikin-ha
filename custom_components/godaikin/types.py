@@ -290,6 +290,19 @@ class ShadowState:
 
 
 @dataclass
+class ErrorHistory:
+    updatedOn: str = ""
+    code: int = 0
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> "ErrorHistory":
+        return ErrorHistory(
+            updatedOn=data.get("updatedOn", ""),
+            code=data.get("code", 0)
+        )
+
+
+@dataclass
 class Aircond:
     """Air conditioner unit data class"""
 
@@ -309,6 +322,7 @@ class Aircond:
     planID: str = ""
     qx: str = ""
     shadowState: ShadowState = field(default_factory=ShadowState)
+    error_history: list[ErrorHistory] = field(default_factory=list)
     subStartDate: str = ""
     subnetMask: str = ""
     thingName: str = ""
@@ -383,7 +397,7 @@ class Aircond:
     def from_api(data: dict) -> "Aircond":
         """Create Aircond instance from API response dictionary"""
         # Extract shadow state
-        shadow_state = ShadowState.from_dict(data["shadowState"])
+        shadow_state = ShadowState.from_dict(data.get("shadowState", {}))
 
         # Create the main aircond object
         aircond_data = {

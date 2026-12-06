@@ -32,25 +32,72 @@ class ApiClient:
             resp.raise_for_status()
             return await resp.json()
 
+    async def _fetch_error_history(self, thing_name: str) -> list[ErrorHistory]:
+        try:
+            error_response = await self._api_request(
+                "geterrorcode",
+                {
+                    "requestData": {
+                        "username": self.auth.username,
+                        "thingName": thing_name,
+                    }
+                },
+            )
+            if isinstance(error_response, list):
+                return [ErrorHistory.from_dict(e) for e in error_response]
+            return []
+        except Exception as e:
+            _LOGGER.error("Failed to fetch error history for %s: %s", thing_name, e)
+            return []
+
     async def get_airconds(self) -> list[Aircond]:
         _LOGGER.debug("Getting airconds")
 
         user_id = await self.auth.async_get_user_id()
         response_data = await self._api_request(
-            "gethomepage",
+            "gethomepageshadowstate",
             {
                 "requestData": {
-                    "type": 1,
                     "userID": user_id,
                 }
             },
         )
 
-        airconds = [
-            Aircond.from_api(aircond_data)
-            for aircond_data in response_data.get("data", [])
-        ]
-        self.airconds_by_unique_id = {a.unique_id: a for a in airconds}
+        airconds = []
+        # response_data from gethomepageshadowstate is a list
+        for shadow_item in response_data:
+            thing_name = shadow_item.get("ThingName")
+            if not thing_name:
+                continue
+                
+            unique_id = UniqueID(thing_name.lower())
+            
+            if unique_id in self.airconds_by_unique_id:
+                # Update existing aircond's shadow state
+                aircond = self.airconds_by_unique_id[unique_id]
+                old_err = aircond.shadowState.Sta_ErrCode
+                aircond.shadowState = ShadowState.from_dict(shadow_item.get("shadowState", {}))
+                
+                # Fetch history again if error code changed
+                if old_err != aircond.shadowState.Sta_ErrCode:
+                    aircond.error_history = await self._fetch_error_history(thing_name)
+            else:
+                # Fetch full details for new aircond
+                detail_response = await self._api_request(
+                    "getdevicedetail",
+                    {
+                        "requestData": {
+                            "thingName": thing_name,
+                            "userID": user_id,
+                        }
+                    },
+                )
+                detail_data = detail_response.get("data", {})
+                aircond = Aircond.from_api(detail_data)
+                aircond.error_history = await self._fetch_error_history(thing_name)
+                self.airconds_by_unique_id[unique_id] = aircond
+
+            airconds.append(aircond)
 
         return airconds
 

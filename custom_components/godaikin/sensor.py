@@ -41,6 +41,7 @@ async def async_setup_entry(
                 GodaikinOutdoorTempSensor(coordinator, unique_id),
                 GodaikinEnergySensor(coordinator, unique_id),
                 GodaikinMoldProofRemainingSensor(coordinator, unique_id),
+                GodaikinErrorSensor(coordinator, unique_id),
             ]
         )
 
@@ -206,3 +207,46 @@ class GodaikinMoldProofRemainingSensor(GodaikinSensorBase):
             self._unique_id
         )
         return round(remaining_seconds / 60, 1)
+
+class GodaikinErrorSensor(GodaikinSensorBase):
+    """Error code sensor for GO DAIKIN air conditioner."""
+
+    def __init__(
+        self,
+        coordinator: GodaikinDataUpdateCoordinator,
+        unique_id: UniqueID,
+    ) -> None:
+        """Initialize the error code sensor."""
+        super().__init__(coordinator, unique_id, "error_code")
+        self._attr_name = f"{self.aircond.ACName} Error Code"
+        self._attr_icon = "mdi:alert-circle"
+
+    @property
+    def native_value(self) -> str:
+        """Return the error code."""
+        err = self.aircond.shadowState.Sta_ErrCode
+        if err == 0:
+            return "Normal"
+        if err == 22:
+            return "A6"
+        return str(err)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return state attributes containing error history."""
+        attrs = {}
+        if self.aircond.error_history:
+            history = []
+            for err in self.aircond.error_history:
+                code_str = "A6" if err.code == 22 else str(err.code)
+                history.append(f"{err.updatedOn} - {code_str}")
+            attrs["history"] = history
+            
+            # Extract most recent error that isn't '0' (normal)
+            for err in self.aircond.error_history:
+                if err.code != 0:
+                    code_str = "A6" if err.code == 22 else str(err.code)
+                    attrs["last_error"] = f"{code_str} ({err.updatedOn})"
+                    break
+                    
+        return attrs
